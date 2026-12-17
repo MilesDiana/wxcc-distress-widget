@@ -1,9 +1,24 @@
 class DistressAlertButton extends HTMLElement {
+  static get observedAttributes() {
+    return ["agent-name", "agent-id", "team-name", "team-id", "selected-task-id"];
+  }
+
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.webhookUrl = "https://hooks.us.webexconnect.io/events/XEQVP51ODN";
+    this.webhookUrl = "https://webexconnect.io";
     this.isSending = false;
+    this._taskMap = null;
+  }
+
+  // Receive live reactive $STORE.agentContact.taskMap from Desktop Layout
+  set taskMap(val) {
+    this._taskMap = val;
+    this.updateButtonState();
+  }
+
+  get taskMap() {
+    return this._taskMap;
   }
 
   connectedCallback() {
@@ -11,43 +26,68 @@ class DistressAlertButton extends HTMLElement {
     this.btn = this.shadowRoot.querySelector("#alertBtn");
     this.statusEl = this.shadowRoot.querySelector("#statusText");
     this.btn.addEventListener("click", () => this.triggerDistressAlert());
+    this.updateButtonState();
+  }
+
+  attributeChangedCallback() {
+    if (this.btn) {
+      this.updateButtonState();
+    }
+  }
+
+  getActiveCallTask() {
+    const selectedId = this.getAttribute("selected-task-id") || "";
+    const map = this._taskMap;
+    if (!map) return null;
+
+    // Handle both Map and plain Object structures from $STORE.agentContact.taskMap
+    if (typeof map.get === "function" && selectedId && map.has(selectedId)) {
+      return map.get(selectedId);
+    }
+    if (typeof map.forEach === "function") {
+      let activeVoice = null;
+      map.forEach((task) => {
+        const media = task?.interaction?.mediaType || task?.mediaType;
+        if (media === "telephony") activeVoice = task;
+      });
+      if (activeVoice) return activeVoice;
+    }
+    if (typeof map === "object") {
+      if (selectedId && map[selectedId]) return map[selectedId];
+      const tasks = Object.values(map);
+      return tasks.find((t) => (t?.interaction?.mediaType || t?.mediaType) === "telephony") || null;
+    }
+    return null;
+  }
+
+  updateButtonState() {
+    if (!this.btn || this.isSending) return;
+    const activeTask = this.getActiveCallTask();
+    const hasActiveCall = Boolean(activeTask);
+    this.btn.disabled = !hasActiveCall;
+    this.btn.title = hasActiveCall
+      ? "Immediately notify an available team supervisor"
+      : "Available only during an active call";
   }
 
   getActiveCallContext() {
-    // 1. Read Agent & Team attributes passed from Desktop Layout $STORE
-    let agentName = this.getAttribute("agent-name") || "";
-    let agentId = this.getAttribute("agent-id") || "";
-    let teamName = this.getAttribute("team-name") || "";
-    let teamId = this.getAttribute("team-id") || "";
-    let interactionId = "";
-    let callerAni = "";
+    const agentName = this.getAttribute("agent-name") || "";
+    const agentId = this.getAttribute("agent-id") || "";
+    const teamName = this.getAttribute("team-name") || "";
+    const teamId = this.getAttribute("team-id") || "";
+    const activeTask = this.getActiveCallTask();
 
-    try {
-      const desktop = window.Desktop;
-      const agentData = desktop?.agentStateInfo?.latestData || {};
-      agentName = agentName || agentData.agentName || agentData.dn || "";
-      agentId = agentId || agentData.agentId || "";
-      teamName = teamName || agentData.teamName || "";
-      teamId = teamId || agentData.teamId || "";
+    const interactionId =
+      activeTask?.interactionId ||
+      activeTask?.interaction?.interactionId ||
+      this.getAttribute("selected-task-id") ||
+      "";
 
-      // 2. Read Active Voice Interaction ID & Caller ANI from Desktop SDK Task Map
-      const taskMap = desktop?.actions?.getTaskMap ? desktop.actions.getTaskMap() : null;
-      if (taskMap && typeof taskMap.forEach === "function") {
-        taskMap.forEach((task) => {
-          const mediaType = task?.interaction?.mediaType || task?.mediaType;
-          if (mediaType === "telephony") {
-            interactionId = task?.interactionId || task?.interaction?.interactionId || interactionId;
-            callerAni =
-              task?.interaction?.callAssociatedDetails?.ani ||
-              task?.interaction?.participants?.customer?.id ||
-              task?.ani ||
-              callerAni;
-          }
-        });
-      }
-    } catch (err) {
-      console.error("Error reading WxCC Desktop context:", err);
-    }
+    const callerAni =
+      activeTask?.interaction?.callAssociatedDetails?.ani ||
+      activeTask?.interaction?.participants?.customer?.id ||
+      activeTask?.ani ||
+      "";
 
     return {
       team_name: teamName,
@@ -60,8 +100,8 @@ class DistressAlertButton extends HTMLElement {
     };
   }
 
-    async triggerDistressAlert() {
-    if (this.isSending) return;
+  async triggerDistressAlert() {
+    if (this.isSending || this.btn.disabled) return;
     this.isSending = true;
     this.btn.disabled = true;
     this.statusEl.textContent = "Alerting...";
@@ -90,12 +130,11 @@ class DistressAlertButton extends HTMLElement {
 
     setTimeout(() => {
       this.isSending = false;
-      this.btn.disabled = false;
       this.btn.style.backgroundColor = "#d93829";
       this.statusEl.textContent = "";
+      this.updateButtonState();
     }, 5000);
   }
-
 
   render() {
     this.shadowRoot.innerHTML = `
@@ -118,13 +157,14 @@ class DistressAlertButton extends HTMLElement {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          transition: background-color 0.2s ease;
+          transition: background-color 0.2s ease, opacity 0.2s ease;
         }
-        button:hover {
+        button:hover:not(:disabled) {
           background-color: #b52b1e;
         }
         button:disabled {
-          opacity: 0.7;
+          background-color: #8c8c8c;
+          opacity: 0.55;
           cursor: not-allowed;
         }
         .status {
@@ -134,7 +174,7 @@ class DistressAlertButton extends HTMLElement {
         }
       </style>
       <div class="wrapper">
-        <button id="alertBtn" title="Immediately notify an available team supervisor">
+        <button id="alertBtn" disabled>
           &#9888; Alert Supervisor
         </button>
         <span id="statusText" class="status"></span>
