@@ -60,7 +60,7 @@ class DistressAlertButton extends HTMLElement {
     };
   }
 
-  async triggerDistressAlert() {
+    async triggerDistressAlert() {
     if (this.isSending) return;
     this.isSending = true;
     this.btn.disabled = true;
@@ -69,16 +69,20 @@ class DistressAlertButton extends HTMLElement {
     const payload = this.getActiveCallContext();
 
     try {
-      // Use text/plain + no-cors to bypass browser CORS preflight on Webex Connect webhooks
-      await fetch(this.webhookUrl, {
+      const response = await fetch(this.webhookUrl, {
         method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        headers: {
+          "Content-Type": "application/json"
+        },
         body: JSON.stringify(payload)
       });
 
-      this.statusEl.textContent = "Supervisor Alerted!";
-      this.btn.style.backgroundColor = "#1b7e48";
+      if (response.ok) {
+        this.statusEl.textContent = "Supervisor Alerted!";
+        this.btn.style.backgroundColor = "#1b7e48";
+      } else {
+        this.statusEl.textContent = "Alert Failed - Consult Manually";
+      }
     } catch (error) {
       console.error("Distress webhook error:", error);
       this.statusEl.textContent = "Alert Failed - Consult Manually";
@@ -91,6 +95,7 @@ class DistressAlertButton extends HTMLElement {
       this.statusEl.textContent = "";
     }, 5000);
   }
+
 
   render() {
     this.shadowRoot.innerHTML = `
