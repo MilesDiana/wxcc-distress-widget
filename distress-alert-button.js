@@ -2,8 +2,7 @@ class DistressAlertButton extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    // PASTE YOUR WEBEX CONNECT INCOMING WEBHOOK URL BELOW:
-    this.webhookUrl = "https://YOUR_WEBEX_CONNECT_WEBHOOK_URL_HERE";
+    this.webhookUrl = "https://hooks.us.webexconnect.io/events/XEQVP51ODN";
     this.isSending = false;
   }
 
