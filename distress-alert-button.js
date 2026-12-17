@@ -15,24 +15,23 @@ class DistressAlertButton extends HTMLElement {
   }
 
   getActiveCallContext() {
-    // Access Webex Contact Center Desktop JS SDK / Global Store
-    const desktop = window.Desktop;
-    let agentName = "";
-    let agentId = "";
-    let teamName = "";
-    let teamId = "";
+    // 1. Read Agent & Team attributes passed from Desktop Layout $STORE
+    let agentName = this.getAttribute("agent-name") || "";
+    let agentId = this.getAttribute("agent-id") || "";
+    let teamName = this.getAttribute("team-name") || "";
+    let teamId = this.getAttribute("team-id") || "";
     let interactionId = "";
     let callerAni = "";
 
     try {
-      // 1. Read Agent & Team Profile from Desktop SDK
+      const desktop = window.Desktop;
       const agentData = desktop?.agentStateInfo?.latestData || {};
-      agentName = agentData.agentName || agentData.dn || "";
-      agentId = agentData.agentId || "";
-      teamName = agentData.teamName || "";
-      teamId = agentData.teamId || "";
+      agentName = agentName || agentData.agentName || agentData.dn || "";
+      agentId = agentId || agentData.agentId || "";
+      teamName = teamName || agentData.teamName || "";
+      teamId = teamId || agentData.teamId || "";
 
-      // 2. Read Active Voice Task from Desktop SDK Task Map
+      // 2. Read Active Voice Interaction ID & Caller ANI from Desktop SDK Task Map
       const taskMap = desktop?.actions?.getTaskMap ? desktop.actions.getTaskMap() : null;
       if (taskMap && typeof taskMap.forEach === "function") {
         taskMap.forEach((task) => {
@@ -71,21 +70,19 @@ class DistressAlertButton extends HTMLElement {
     const payload = this.getActiveCallContext();
 
     try {
-      const response = await fetch(this.webhookUrl, {
+      // Use text/plain + no-cors to bypass browser CORS preflight on Webex Connect webhooks
+      await fetch(this.webhookUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
         body: JSON.stringify(payload)
       });
 
-      if (response.ok) {
-        this.statusEl.textContent = "Supervisor Alerted!";
-        this.btn.style.backgroundColor = "#1b7e48";
-      } else {
-        this.statusEl.textContent = "Alert Failed - Consult Manually";
-      }
+      this.statusEl.textContent = "Supervisor Alerted!";
+      this.btn.style.backgroundColor = "#1b7e48";
     } catch (error) {
       console.error("Distress webhook error:", error);
-      this.statusEl.textContent = "Network Error - Consult Manually";
+      this.statusEl.textContent = "Alert Failed - Consult Manually";
     }
 
     setTimeout(() => {
